@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Angle — Angular jobs, focused.</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <section id="auth-view" class="auth-view">
+    <div class="auth-brand">
+      <a class="brand brand-light" href="#"><span class="brand-mark">A</span> Angle</a>
+      <div class="auth-copy"><p class="kicker">A SHARPER JOB SEARCH</p><h1>Find the Angular role that fits.</h1><p>Direct employer listings, clear experience requirements, and your applications in one focused workspace.</p></div>
+      <div class="auth-proof"><span>Direct ATS feeds</span><span>Experience matching</span><span>Application tracking</span></div>
+    </div>
+    <div class="auth-panel">
+      <div class="auth-card">
+        <p class="mobile-brand"><span class="brand-mark">A</span> Angle</p>
+        <h2 id="auth-title">Welcome back</h2>
+        <p id="auth-subtitle">Sign in to continue your search.</p>
+        <form id="auth-form">
+          <label id="name-field" class="hidden">Full name<input id="auth-name" autocomplete="name" placeholder="Your name"></label>
+          <label>Email address<input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com" required></label>
+          <label>Password<input id="auth-password" type="password" autocomplete="current-password" placeholder="At least 8 characters" minlength="8" required></label>
+          <p id="auth-error" class="form-error" role="alert"></p>
+          <button class="primary wide" type="submit"><span id="auth-submit-label">Sign in</span><span>→</span></button>
+        </form>
+        <p class="auth-switch"><span id="auth-switch-copy">New to Angle?</span> <button id="auth-switch" class="text-button" type="button">Create an account</button></p>
+      </div>
+    </div>
+  </section>
+
+  <div id="app-view" class="app-view hidden">
+    <nav>
+      <a class="brand" href="#"><span class="brand-mark">A</span> Angle</a>
+      <div class="nav-actions"><button id="tracker-button" class="tracker-pill"><span class="pulse"></span><strong id="nav-applied">0</strong> applications</button><div class="user-menu"><span id="user-initial" class="avatar">U</span><div><strong id="user-name"></strong><button id="logout" class="text-button">Sign out</button></div></div></div>
+    </nav>
+
+    <main>
+      <header class="dashboard-header">
+        <div><p class="kicker">ANGULAR OPPORTUNITIES · INDIA</p><h1>Your next role,<br><em>without the noise.</em></h1></div>
+        <div class="metric-card"><span>Applications sent</span><strong id="applied-total">0</strong><small>Keep the momentum going</small></div>
+      </header>
+
+      <section class="filter-panel" aria-label="Job filters">
+        <label class="search-field"><span>Search roles</span><input id="search" type="search" placeholder="Title, company, or city"></label>
+        <label><span>Posted</span><select id="period"><option value="">Any time</option><option value="1">Today</option><option value="3">Past 3 days</option><option value="7">Past week</option><option value="30">Past month</option></select></label>
+        <fieldset class="experience-range"><legend>Experience range</legend><label><span>From</span><select id="exp-min"><option>0</option><option selected>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option></select></label><span class="range-dash">—</span><label><span>To</span><select id="exp-max"><option>1</option><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option><option>8</option><option>10</option><option value="20">10+</option></select></label></fieldset>
+        <label class="check-field"><input id="include-unspecified" type="checkbox" checked><span>Include unspecified</span></label>
+        <button id="refresh" class="secondary">Refresh feed</button>
+      </section>
+
+      <section class="feed-head"><div><h2>Recommended roles</h2><p id="source-counts"></p></div><div class="feed-meta"><span id="count">Loading jobs…</span><span id="integration"></span></div></section>
+      <p id="status" class="refresh-status"></p>
+      <section id="jobs" class="jobs" aria-live="polite"></section>
+    </main>
+  </div>
+
+  <dialog id="tracker-dialog">
+    <div class="dialog-head"><div><p class="kicker">YOUR PROGRESS</p><h2>Application tracker</h2></div><button id="close-tracker" class="icon-button" aria-label="Close">×</button></div>
+    <div id="tracker-stats" class="tracker-stats"></div>
+    <div id="application-list" class="application-list"></div>
+  </dialog>
+
+  <template id="job-template">
+    <article class="job">
+      <div class="job-top"><div class="company-logo"></div><div class="job-main"><div class="meta"><span class="date"></span><span class="experience"></span><span class="source"></span></div><h3></h3><p><strong class="company"></strong><span class="dot">·</span><span class="location"></span></p></div></div>
+      <div class="job-actions"><button class="mark-applied">Mark as applied</button><a class="apply" target="_blank" rel="noopener noreferrer">View & track <span>↗</span></a></div>
+    </article>
+  </template>
+  <script src="/app.js"></script>
+</body>
+</html>

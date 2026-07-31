@@ -1,0 +1,71 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+import db
+from scrapers import LinkedInCardsParser, extract_experience
+
+
+class ParserTests(unittest.TestCase):
+    def test_parses_public_job_card(self):
+        parser = LinkedInCardsParser()
+        parser.feed('''<li><div class="base-card base-search-card"><a class="base-card__full-link" href="https://in.linkedin.com/jobs/view/angular-dev-at-acme-12345?x=1"></a><h3 class="base-search-card__title"> Angular Developer </h3><h4 class="base-search-card__subtitle">Acme</h4><span class="job-search-card__location">Pune, India</span><time datetime="2026-07-30"></time></div></li>''')
+        self.assertEqual(parser.jobs[0]["external_id"], "12345")
+        self.assertEqual(parser.jobs[0]["title"], "Angular Developer")
+        self.assertEqual(parser.jobs[0]["posted_at"], "2026-07-30")
+
+    def test_extracts_experience_range(self):
+        self.assertEqual(extract_experience("Requires 3-5 years of experience"), (3, 5))
+        self.assertEqual(extract_experience("You have 4+ years of relevant experience"), (4, None))
+        self.assertEqual(extract_experience("Strong Angular skills"), (None, None))
+
+
+class DatabaseTests(unittest.TestCase):
+    def setUp(self):
+        self.old_path = db.DB_PATH
+        self.temp = tempfile.TemporaryDirectory()
+        db.DB_PATH = Path(self.temp.name) / "test.db"
+        db.init_db()
+
+    def tearDown(self):
+        db.DB_PATH = self.old_path
+        self.temp.cleanup()
+
+    def test_upsert_and_date_filter(self):
+        base = {"source":"Test","company":"Acme","location":"India","url":"https://example.com/1","description":"","scraped_at":"2026-07-31T00:00:00Z"}
+        db.upsert_jobs([dict(base, external_id="1", title="Angular Dev", posted_at="2026-07-30"), dict(base, external_id="2", title="Frontend Dev", posted_at="2026-06-01")])
+        self.assertEqual(len(db.list_jobs(date_from="2026-07-01")), 1)
+        db.upsert_jobs([dict(base, external_id="1", title="Senior Angular Dev", posted_at="2026-07-30")])
+        self.assertEqual(len(db.list_jobs()), 2)
+        self.assertEqual(db.list_jobs(query="Senior")[0]["title"], "Senior Angular Dev")
+
+    def test_filters_for_candidate_experience(self):
+        base = {"source":"Test","company":"Acme","location":"India","url":"https://example.com/1","description":"","scraped_at":"2026-07-31T00:00:00Z","posted_at":"2026-07-30"}
+        db.upsert_jobs([dict(base, external_id="1", title="Junior", experience_min=1, experience_max=3), dict(base, external_id="2", title="Senior", experience_min=5, experience_max=None)])
+        self.assertEqual(db.list_jobs(experience=2)[0]["title"], "Junior")
+        self.assertEqual(db.list_jobs(experience=4), [])
+        self.assertEqual(db.list_jobs(experience=6)[0]["title"], "Senior")
+
+    def test_range_includes_unspecified(self):
+        base = {"source":"Test","company":"Acme","location":"India","url":"https://example.com/1","description":"","scraped_at":"2026-07-31T00:00:00Z","posted_at":"2026-07-30"}
+        db.upsert_jobs([dict(base, external_id="1", title="Junior", experience_min=1, experience_max=3), dict(base, external_id="2", title="Unknown", experience_min=None, experience_max=None), dict(base, external_id="3", title="Lead", experience_min=7, experience_max=None)])
+        titles = {job["title"] for job in db.list_jobs(experience_min=1, experience_max=4, include_unspecified=True)}
+        self.assertEqual(titles, {"Junior", "Unknown"})
+
+    def test_account_and_application_tracking(self):
+        user = db.create_user("Rohit", "rohit@example.com", "password123")
+        self.assertEqual(db.authenticate("ROHIT@example.com", "password123")["id"], user["id"])
+        self.assertIsNone(db.authenticate("rohit@example.com", "wrong-password"))
+        token = db.create_session(user["id"])
+        self.assertEqual(db.user_for_session(token)["email"], "rohit@example.com")
+        job = {"source":"Test","external_id":"1","title":"Angular Dev","company":"Acme","location":"India","url":"https://example.com/1","description":"","scraped_at":"2026-07-31T00:00:00Z","posted_at":"2026-07-30"}
+        db.upsert_jobs([job])
+        job_id = db.list_jobs()[0]["id"]
+        db.track_application(user["id"], job_id, "opened")
+        db.track_application(user["id"], job_id, "applied")
+        db.track_application(user["id"], job_id, "opened")
+        self.assertEqual(db.application_summary(user["id"])["counts"]["applied"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
