@@ -6,6 +6,12 @@ const GREENHOUSE_BOARDS = {
   Okta: "okta", Mixpanel: "mixpanel", Amplitude: "amplitude"
 };
 
+export const SEARCH_QUERIES = [
+  "Angular", "Angular Developer", "Angular Engineer", "Frontend Engineer", "Front-End Developer",
+  "UI Engineer", "Full Stack Angular", "TypeScript Angular", "Java Angular", ".NET Angular"
+];
+const ENGINEERING_TITLE = /developer|engineer|frontend|front-end|front end|ui\b|full.?stack|software|programmer/i;
+
 export function textFromHtml(value = "") {
   return value.replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&")
     .replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"')
@@ -28,6 +34,11 @@ export function extractExperience(value) {
     if (years <= 30) candidates.push([years, null]);
   }
   return candidates.sort((a, b) => b[0] - a[0])[0] || [null, null];
+}
+
+export function isRelevantAngularRole(title, description = "") {
+  return /\bangular(?:\.js|js)?\b/i.test(`${title || ""} ${textFromHtml(description)}`)
+    && ENGINEERING_TITLE.test(title || "");
 }
 
 async function getText(url, headers = {}) {
@@ -53,20 +64,22 @@ export function parseLinkedInCards(html) {
 
 async function fetchLinkedIn() {
   const found = [];
-  for (let page = 0; page < 6; page++) {
-    const query = new URLSearchParams({ keywords: "Angular Developer", location: "India", geoId: "102713980", f_TPR: "r2592000", start: String(page * 10) });
-    const pageJobs = parseLinkedInCards(await getText(`https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?${query}`));
-    if (!pageJobs.length) break;
-    found.push(...pageJobs);
-  }
+  const searches = await Promise.allSettled(SEARCH_QUERIES.map(async keywords => {
+    const query = new URLSearchParams({ keywords, location: "India", geoId: "102713980", f_TPR: "r2592000", start: "0" });
+    return parseLinkedInCards(await getText(`https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?${query}`));
+  }));
+  for (const result of searches) if (result.status === "fulfilled") found.push(...result.value);
   const unique = [...new Map(found.map(job => [job.external_id, job])).values()];
   const scrapedAt = new Date().toISOString();
-  return Promise.all(unique.map(async job => {
+  const enriched = await Promise.all(unique.map(async job => {
     let description = "";
     try { description = textFromHtml(await getText(`https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${job.external_id}`)); } catch {}
     const [experience_min, experience_max] = extractExperience(description);
-    return { ...job, source: "LinkedIn", description, experience_min, experience_max, scraped_at: scrapedAt };
+    return isRelevantAngularRole(job.title, description)
+      ? { ...job, source: "LinkedIn", description, experience_min, experience_max, scraped_at: scrapedAt }
+      : null;
   }));
+  return enriched.filter(Boolean);
 }
 
 async function fetchGreenhouse() {
@@ -75,7 +88,7 @@ async function fetchGreenhouse() {
     const payload = JSON.parse(await getText(`https://boards-api.greenhouse.io/v1/boards/${board}/jobs?content=true`));
     return (payload.jobs || []).flatMap(item => {
       const title = item.title || "", description = textFromHtml(item.content || ""), location = item.location?.name || "";
-      if (!`${title} ${description}`.toLowerCase().includes("angular") || !/\bindia\b|bengaluru|bangalore|hyderabad|pune|chennai|mumbai|gurugram|gurgaon|noida/i.test(location)) return [];
+      if (!isRelevantAngularRole(title, description) || !/\bindia\b|bengaluru|bangalore|hyderabad|pune|chennai|mumbai|gurugram|gurgaon|noida/i.test(location)) return [];
       const [experience_min, experience_max] = extractExperience(description);
       return [{ source: "Company careers", external_id: `${board}:${item.id}`, title, company, location,
         posted_at: item.updated_at?.slice(0, 10) || null, url: item.absolute_url || "", description,
@@ -93,7 +106,7 @@ async function fetchRemoteOk() {
   return payload.flatMap(item => {
     if (!item?.id) return [];
     const title = textFromHtml(item.position), description = textFromHtml(item.description);
-    if (!`${title} ${description}`.toLowerCase().includes("angular") || !/developer|engineer|frontend|front-end|full.?stack/i.test(title)) return [];
+    if (!isRelevantAngularRole(title, description)) return [];
     const [experience_min, experience_max] = extractExperience(description);
     return [{ source: "Remote OK", external_id: String(item.id), title, company: textFromHtml(item.company),
       location: textFromHtml(item.location) || "Remote worldwide", posted_at: item.date?.slice(0, 10) || null,
@@ -103,12 +116,17 @@ async function fetchRemoteOk() {
 
 async function fetchJobListingsApi(apiKey) {
   if (!apiKey) return [];
-  const query = new URLSearchParams({ title: "Angular", country: "IN", limit: "100" });
-  const payload = JSON.parse(await getText(`https://api.joblistingsapi.com/v1/jobs?${query}`, { "X-API-Key": apiKey, Accept: "application/json" }));
+  const searches = await Promise.allSettled(SEARCH_QUERIES.map(async title => {
+    const query = new URLSearchParams({ title, country: "IN", limit: "100" });
+    return JSON.parse(await getText(`https://api.joblistingsapi.com/v1/jobs?${query}`, { "X-API-Key": apiKey, Accept: "application/json" })).jobs || [];
+  }));
+  const items = searches.flatMap(result => result.status === "fulfilled" ? result.value : []);
+  const unique = [...new Map(items.filter(item => item?.id).map(item => [String(item.id), item])).values()];
   const scrapedAt = new Date().toISOString();
-  return (payload.jobs || []).flatMap(item => {
+  return unique.flatMap(item => {
     if (item.status && item.status !== "active") return [];
     const description = textFromHtml(item.description_html), raw = item.location?.raw;
+    if (!isRelevantAngularRole(item.title, description)) return [];
     const [experience_min, experience_max] = extractExperience(description);
     return [{ source: `Direct ATS · ${item.source || "employer"}`, external_id: `jla:${item.id}`, title: item.title || "",
       company: item.company || "", location: raw || (typeof item.location === "string" ? item.location : "India"),

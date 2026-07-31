@@ -9,6 +9,7 @@ This is the Cloudflare implementation of the existing Python app. The original `
 - Workers Static Assets serves the unchanged frontend from `../static`.
 - A Cron Trigger refreshes sources every six hours; the signed-in manual refresh still works.
 - Passwords use PBKDF2-SHA256 at Cloudflare Web Crypto's supported 100,000-iteration limit. Imported Python users retain their history but require a one-time password rehash before signing in.
+- LinkedIn and the optional direct-ATS index search ten related Angular/frontend role names, then apply a shared Angular engineering relevance filter before storing results.
 
 ## Verified locally
 

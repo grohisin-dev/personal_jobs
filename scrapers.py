@@ -11,6 +11,22 @@ from datetime import datetime, timezone
 from html.parser import HTMLParser
 
 SEARCH_URL = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
+SEARCH_QUERIES = (
+    "Angular",
+    "Angular Developer",
+    "Angular Engineer",
+    "Frontend Engineer",
+    "Front-End Developer",
+    "UI Engineer",
+    "Full Stack Angular",
+    "TypeScript Angular",
+    "Java Angular",
+    ".NET Angular",
+)
+ENGINEERING_TITLE = re.compile(
+    r"developer|engineer|frontend|front-end|front end|ui\b|full.?stack|software|programmer",
+    re.I,
+)
 GREENHOUSE_BOARDS = {
     "Postman": "postman",
     "Thoughtworks": "thoughtworks",
@@ -61,6 +77,13 @@ def extract_experience(text):
     ) if int(value) <= 30]
     candidates = [(low, high) for low, high in ranges] + [(value, None) for value in singles]
     return max(candidates, key=lambda item: item[0]) if candidates else (None, None)
+
+
+def is_relevant_angular_role(title, description=""):
+    """Keep engineering roles that explicitly mention Angular in the title or body."""
+    searchable = f"{title} {text_from_html(description)}"
+    return bool(re.search(r"\bangular(?:\.js|js)?\b", searchable, re.I)
+                and ENGINEERING_TITLE.search(title or ""))
 
 
 def fetch_text(url, headers=None):
@@ -115,22 +138,23 @@ class LinkedInCardsParser(HTMLParser):
             self.card = None
 
 
-def fetch_linkedin(query="Angular Developer", location="India", pages=6):
+def fetch_linkedin(queries=SEARCH_QUERIES, location="India", pages_per_query=1):
     jobs = []
-    for page in range(pages):
-        params = urllib.parse.urlencode({
-            "keywords": query,
-            "location": location,
-            "geoId": "102713980",
-            "f_TPR": "r2592000",
-            "start": page * 10,
-        })
-        html = fetch_text(f"{SEARCH_URL}?{params}")
-        parser = LinkedInCardsParser()
-        parser.feed(html)
-        if not parser.jobs:
-            break
-        jobs.extend(parser.jobs)
+    for search_query in queries:
+        for page in range(pages_per_query):
+            params = urllib.parse.urlencode({
+                "keywords": search_query,
+                "location": location,
+                "geoId": "102713980",
+                "f_TPR": "r2592000",
+                "start": page * 10,
+            })
+            html = fetch_text(f"{SEARCH_URL}?{params}")
+            parser = LinkedInCardsParser()
+            parser.feed(html)
+            if not parser.jobs:
+                break
+            jobs.extend(parser.jobs)
     scraped_at = datetime.now(timezone.utc).isoformat()
     jobs = list({job["external_id"]: job for job in jobs}.values())
 
@@ -143,12 +167,14 @@ def fetch_linkedin(query="Angular Developer", location="India", pages=6):
         except Exception:
             pass
         experience_min, experience_max = extract_experience(description)
+        if not is_relevant_angular_role(job["title"], description):
+            return None
         return dict(job, source="LinkedIn", description=description,
                     experience_min=experience_min, experience_max=experience_max,
                     scraped_at=scraped_at)
 
     with ThreadPoolExecutor(max_workers=8) as pool:
-        return list(pool.map(enrich, jobs))
+        return [job for job in pool.map(enrich, jobs) if job]
 
 
 def fetch_greenhouse():
@@ -162,8 +188,7 @@ def fetch_greenhouse():
             title = item.get("title", "")
             description = text_from_html(item.get("content", ""))
             location = (item.get("location") or {}).get("name", "")
-            searchable = f"{title} {description}".lower()
-            if "angular" not in searchable or not re.search(r"\bindia\b|bengaluru|bangalore|hyderabad|pune|chennai|mumbai|gurugram|gurgaon|noida", location, re.I):
+            if not is_relevant_angular_role(title, description) or not re.search(r"\bindia\b|bengaluru|bangalore|hyderabad|pune|chennai|mumbai|gurugram|gurgaon|noida", location, re.I):
                 continue
             experience_min, experience_max = extract_experience(description)
             results.append({
@@ -191,8 +216,7 @@ def fetch_remoteok():
             continue
         title = text_from_html(item.get("position", ""))
         description = text_from_html(item.get("description", ""))
-        searchable = f"{title} {description}".lower()
-        if "angular" not in searchable or not re.search(r"developer|engineer|frontend|front-end|full.?stack", title, re.I):
+        if not is_relevant_angular_role(title, description):
             continue
         experience_min, experience_max = extract_experience(description)
         results.append({
@@ -216,22 +240,24 @@ def fetch_job_listings_api():
     api_key = os.environ.get("JLA_API_KEY", "").strip()
     if not api_key:
         return []
-    params = urllib.parse.urlencode({
-        "title": "Angular",
-        "country": "IN",
-        "limit": 100,
-    })
-    payload = json.loads(fetch_text(
-        f"https://api.joblistingsapi.com/v1/jobs?{params}",
-        {"X-API-Key": api_key, "Accept": "application/json"},
-    ))
     results, scraped_at = [], datetime.now(timezone.utc).isoformat()
-    for item in payload.get("jobs", []):
+    def search(search_query):
+        params = urllib.parse.urlencode({"title": search_query, "country": "IN", "limit": 100})
+        return json.loads(fetch_text(
+            f"https://api.joblistingsapi.com/v1/jobs?{params}",
+            {"X-API-Key": api_key, "Accept": "application/json"},
+        )).get("jobs", [])
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        items = [item for page in pool.map(search, SEARCH_QUERIES) for item in page]
+    for item in {str(item.get("id")): item for item in items if item.get("id")}.values():
         if item.get("status") not in (None, "active"):
             continue
         location_data = item.get("location") or {}
         location = location_data.get("raw", "") if isinstance(location_data, dict) else str(location_data)
         description = text_from_html(item.get("description_html", ""))
+        if not is_relevant_angular_role(item.get("title", ""), description):
+            continue
         experience_min, experience_max = extract_experience(description)
         results.append({
             "source": f"Direct ATS · {item.get('source', 'employer')}",

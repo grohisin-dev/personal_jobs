@@ -16,6 +16,8 @@ python3 app.py
 
 Open <http://127.0.0.1:8000>, then click **Refresh jobs**. The refresh reads multiple pages of LinkedIn's public guest job cards, Remote OK's public feed, and 19 public employer career boards. These include Postman, Thoughtworks, PhonePe, Groww, Slice, InMobi, HackerRank, Elastic, MongoDB, Rubrik, Stripe, Twilio, Samsara, Udemy, Cloudflare, Datadog, Okta, Mixpanel, and Amplitude. It does not log in or bypass access controls. Source markup and availability can change, and prior successful results remain in the local `jobs.db` if a refresh fails.
 
+Search discovery covers Angular, Angular Developer, Angular Engineer, Frontend Engineer, Front-End Developer, UI Engineer, Full Stack Angular, TypeScript Angular, Java Angular, and .NET Angular. Broader titles are retained only when the listing explicitly mentions Angular, which expands coverage without filling the feed with unrelated frontend roles.
+
 Experience is extracted only when the job description states a numeric requirement such as “3–5 years” or “4+ years.” Unknown requirements are clearly labelled instead of guessed.
 
 ## Enable broad direct-ATS search
