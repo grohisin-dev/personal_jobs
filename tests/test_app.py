@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 import db
-from scrapers import LinkedInCardsParser, extract_experience
+from scrapers import SEARCH_QUERIES, LinkedInCardsParser, extract_experience, is_relevant_angular_role
 
 
 class ParserTests(unittest.TestCase):
@@ -18,6 +18,15 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(extract_experience("Requires 3-5 years of experience"), (3, 5))
         self.assertEqual(extract_experience("You have 4+ years of relevant experience"), (4, None))
         self.assertEqual(extract_experience("Strong Angular skills"), (None, None))
+
+    def test_expanded_queries_and_relevance_filter(self):
+        self.assertEqual(len(SEARCH_QUERIES), 10)
+        self.assertIn("Frontend Engineer", SEARCH_QUERIES)
+        self.assertIn(".NET Angular", SEARCH_QUERIES)
+        self.assertTrue(is_relevant_angular_role("Frontend Engineer", "Build applications with Angular and TypeScript"))
+        self.assertTrue(is_relevant_angular_role("Senior Angular Developer"))
+        self.assertFalse(is_relevant_angular_role("Frontend Engineer", "React experience required"))
+        self.assertFalse(is_relevant_angular_role("Product Manager", "Works with the Angular engineering team"))
 
 
 class DatabaseTests(unittest.TestCase):
