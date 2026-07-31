@@ -3,10 +3,10 @@ import test from "node:test";
 import { buildJobsQuery, passwordHash, passwordMatches } from "../src/worker.js";
 import { extractExperience, parseLinkedInCards, textFromHtml } from "../src/scrapers.js";
 
-test("password hashes match Python's PBKDF2 format", async () => {
+test("password hashes use Cloudflare's supported PBKDF2 format", async () => {
   const salt = Uint8Array.from({ length: 16 }, (_, index) => index);
   const hash = await passwordHash("password123", salt);
-  assert.equal(hash, "000102030405060708090a0b0c0d0e0f:2d56700cd8fa8619ac5f7f2ac1964dca279ab85a90f0d2e8431cdd135234db9a");
+  assert.equal(hash, "000102030405060708090a0b0c0d0e0f:43ed94b665686e9ca6f2e13a8dd27bd5a7bc585e2607789f1dc9ab9a416de21a");
   assert.equal(await passwordMatches("password123", hash), true);
   assert.equal(await passwordMatches("wrong", hash), false);
 });

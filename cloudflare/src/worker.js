@@ -3,6 +3,7 @@ import { fetchAllSources } from "./scrapers.js";
 const JSON_HEADERS = { "Content-Type": "application/json; charset=utf-8" };
 const STATUSES = new Set(["opened", "applied", "interview", "offer", "rejected"]);
 const encoder = new TextEncoder();
+const PBKDF2_ITERATIONS = 100000;
 
 function json(payload, status = 200, headers = {}) {
   return new Response(JSON.stringify(payload), { status, headers: { ...JSON_HEADERS, ...headers } });
@@ -20,7 +21,7 @@ async function sha256(value) { return hex(await crypto.subtle.digest("SHA-256", 
 
 export async function passwordHash(password, salt = crypto.getRandomValues(new Uint8Array(16))) {
   const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
-  const digest = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 310000 }, key, 256);
+  const digest = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: PBKDF2_ITERATIONS }, key, 256);
   return `${hex(salt)}:${hex(digest)}`;
 }
 
@@ -126,14 +127,14 @@ async function api(request, env, ctx, url) {
     try {
       const result = await env.DB.prepare("INSERT INTO users(name,email,password_hash,created_at) VALUES(?,?,?,?)")
         .bind(name, email, await passwordHash(password), new Date().toISOString()).run();
-      return authResponse(env, { id: result.meta.last_row_id, name, email }, 201);
+      return await authResponse(env, { id: result.meta.last_row_id, name, email }, 201);
     } catch (error) { return String(error).toLowerCase().includes("unique") ? json({ error: "An account with this email already exists." }, 409) : json({ error: "Could not create account." }, 500); }
   }
   if (method === "POST" && path === "/api/auth/login") {
     const data = await body(request), email = String(data.email || "").trim().toLowerCase();
     const row = await env.DB.prepare("SELECT * FROM users WHERE email=?").bind(email).first();
     if (!row || !await passwordMatches(String(data.password || ""), row.password_hash)) return json({ error: "Email or password is incorrect." }, 401);
-    return authResponse(env, { id: row.id, name: row.name, email: row.email });
+    return await authResponse(env, { id: row.id, name: row.name, email: row.email });
   }
   if (method === "POST" && path === "/api/auth/logout") {
     const token = cookie(request, "session");

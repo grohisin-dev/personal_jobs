@@ -8,7 +8,7 @@ This is the Cloudflare implementation of the existing Python app. The original `
 - D1 stores jobs, accounts, sessions, scrape runs, and application tracking.
 - Workers Static Assets serves the unchanged frontend from `../static`.
 - A Cron Trigger refreshes sources every six hours; the signed-in manual refresh still works.
-- Password hashes use the same PBKDF2-SHA256 format and iteration count as Python, so legacy users can be imported.
+- Passwords use PBKDF2-SHA256 at Cloudflare Web Crypto's supported 100,000-iteration limit. Imported Python users retain their history but require a one-time password rehash before signing in.
 
 ## Verified locally
 
@@ -47,7 +47,7 @@ Keep the Python app running until the final verification step succeeds.
    npm run db:migrate:remote
    ```
 
-4. Optional: import the current SQLite jobs, users, application history, and completed scrape history. Sessions are intentionally omitted, so users sign in again on the new domain.
+4. Optional: import the current SQLite jobs, users, application history, and completed scrape history. Sessions are intentionally omitted. Python's 310,000-iteration password hashes exceed Cloudflare Web Crypto's 100,000-iteration limit, so imported users require a one-time password rehash before signing in.
 
    ```bash
    python3 tools/export_sqlite.py ../jobs.db > /tmp/angle-d1-import.sql
