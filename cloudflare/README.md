@@ -11,6 +11,7 @@ This is the Cloudflare implementation of the existing Python app. The original `
 - Passwords use PBKDF2-SHA256 at Cloudflare Web Crypto's supported 100,000-iteration limit. Imported Python users retain their history but require a one-time password rehash before signing in.
 - LinkedIn and the optional direct-ATS index search ten related Angular/frontend role names, then apply a shared Angular engineering relevance filter before storing results.
 - Free crawler adapters read seeded Lever and Ashby boards and optionally extract Schema.org `JobPosting` data from operator-configured public career pages.
+- Optional Google OpenID Connect sign-in uses Authorization Code flow with state and PKCE, then links verified Google emails to existing accounts.
 
 ## Verified locally
 
@@ -95,3 +96,20 @@ CAREER_PAGE_SEEDS="https://company.example/careers,https://another.example/jobs"
 ```
 
 For production, add a non-secret `vars.CAREER_PAGE_SEEDS` value in `wrangler.jsonc`, or configure the variable in the Cloudflare dashboard. Only the first 20 HTTPS seeds are fetched. Pages must expose Schema.org `JobPosting` JSON-LD; ATS-hosted boards should be added to the appropriate seeded board map instead.
+
+### Enable Google sign-in
+
+Create a Google OAuth 2.0 **Web application** client with this exact authorized redirect URI:
+
+```text
+https://angle-jobs.rohit-jobs.workers.dev/api/auth/google/callback
+```
+
+Then configure the client credentials without committing them:
+
+```bash
+npx wrangler secret put GOOGLE_CLIENT_ID
+npx wrangler secret put GOOGLE_CLIENT_SECRET
+```
+
+Apply migration `0002_google_sign_in.sql` before deploying. The Google button stays hidden until both values are configured. Only `openid email profile` scopes are requested; Google access and refresh tokens are not stored.

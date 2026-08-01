@@ -27,3 +27,5 @@ function escapeHtml(value){const div=document.createElement('div');div.textConte
 $('#tracker-button').addEventListener('click',async()=>{await loadTracker();$('#tracker-dialog').showModal()});$('#close-tracker').addEventListener('click',()=>$('#tracker-dialog').close());
 
 api('/api/me').then(({user})=>user?showApp(user):authView.classList.remove('hidden')).catch(()=>authView.classList.remove('hidden'));
+api('/api/auth/providers').then(({google})=>$('#google-auth').classList.toggle('hidden',!google)).catch(()=>{});
+const authErrorMessage=new URLSearchParams(location.search).get('auth_error');if(authErrorMessage){authError.textContent=authErrorMessage;history.replaceState({},'',location.pathname)}

@@ -18,6 +18,20 @@ function hex(bytes) { return [...new Uint8Array(bytes)].map(value => value.toStr
 function fromHex(value) { return Uint8Array.from(value.match(/../g) || [], byte => Number.parseInt(byte, 16)); }
 function randomToken(size = 32) { const bytes = crypto.getRandomValues(new Uint8Array(size)); return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
 async function sha256(value) { return hex(await crypto.subtle.digest("SHA-256", encoder.encode(value))); }
+function base64Url(bytes) { return btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+async function pkceChallenge(verifier) { return base64Url(await crypto.subtle.digest("SHA-256", encoder.encode(verifier))); }
+
+export function buildGoogleAuthorizationUrl(clientId, redirectUri, state, challenge) {
+  const query = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, response_type: "code",
+    scope: "openid email profile", state, code_challenge: challenge, code_challenge_method: "S256", prompt: "select_account" });
+  return `https://accounts.google.com/o/oauth2/v2/auth?${query}`;
+}
+
+function redirect(location, cookies = []) {
+  const headers = new Headers({ Location: location, "Cache-Control": "no-store" });
+  for (const value of cookies) headers.append("Set-Cookie", value);
+  return new Response(null, { status: 302, headers });
+}
 
 export async function passwordHash(password, salt = crypto.getRandomValues(new Uint8Array(16))) {
   const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
@@ -49,10 +63,70 @@ async function requireUser(request, env) {
 }
 
 async function authResponse(env, user, status = 200) {
+  const token = await createSession(env, user.id);
+  return json({ user }, status, { "Set-Cookie": `session=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000` });
+}
+
+async function createSession(env, userId) {
   const token = randomToken(), expires = new Date(Date.now() + 30 * 86400000).toISOString();
   await env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)")
-    .bind(await sha256(token), user.id, expires).run();
-  return json({ user }, status, { "Set-Cookie": `session=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000` });
+    .bind(await sha256(token), userId, expires).run();
+  return token;
+}
+
+function googleConfigured(env) { return Boolean(env.GOOGLE_CLIENT_ID?.trim() && env.GOOGLE_CLIENT_SECRET?.trim()); }
+
+async function beginGoogleAuth(request, env) {
+  if (!googleConfigured(env)) return json({ error: "Google sign-in is not configured." }, 503);
+  const origin = new URL(request.url).origin, redirectUri = `${origin}/api/auth/google/callback`;
+  const state = randomToken(24), verifier = randomToken(48), challenge = await pkceChallenge(verifier);
+  return redirect(buildGoogleAuthorizationUrl(env.GOOGLE_CLIENT_ID, redirectUri, state, challenge), [
+    `oauth_state=${state}; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=600`,
+    `oauth_verifier=${verifier}; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=600`
+  ]);
+}
+
+async function finishGoogleAuth(request, env, url) {
+  const clearCookies = [
+    "oauth_state=; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=0",
+    "oauth_verifier=; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=0"
+  ];
+  const fail = message => redirect(`/?auth_error=${encodeURIComponent(message)}`, clearCookies);
+  if (!googleConfigured(env)) return fail("Google sign-in is not configured.");
+  const state = cookie(request, "oauth_state"), verifier = cookie(request, "oauth_verifier"), returnedState = url.searchParams.get("state");
+  if (!state || !verifier || !returnedState || state !== returnedState) return fail("Google sign-in session expired. Please try again.");
+  if (url.searchParams.get("error")) return fail("Google sign-in was cancelled.");
+  const code = url.searchParams.get("code");
+  if (!code) return fail("Google did not return an authorization code.");
+  try {
+    const redirectUri = `${url.origin}/api/auth/google/callback`;
+    const tokenResponse = await fetch("https://oauth2.googleapis.com/token", { method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ code, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET,
+        redirect_uri: redirectUri, grant_type: "authorization_code", code_verifier: verifier }) });
+    if (!tokenResponse.ok) throw new Error("token exchange failed");
+    const tokens = await tokenResponse.json();
+    const profileResponse = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
+      headers: { Authorization: `Bearer ${tokens.access_token}` }
+    });
+    if (!profileResponse.ok) throw new Error("profile request failed");
+    const profile = await profileResponse.json();
+    if (!profile.sub || !profile.email || profile.email_verified !== true) return fail("Google did not provide a verified email address.");
+    const email = String(profile.email).trim().toLowerCase(), name = String(profile.name || profile.given_name || email.split("@")[0]).trim();
+    let user = await env.DB.prepare("SELECT id,name,email,google_sub FROM users WHERE google_sub=?").bind(profile.sub).first();
+    if (!user) user = await env.DB.prepare("SELECT id,name,email,google_sub FROM users WHERE email=?").bind(email).first();
+    if (user?.google_sub && user.google_sub !== profile.sub) return fail("This email is linked to another Google account.");
+    if (user) {
+      await env.DB.prepare("UPDATE users SET google_sub=?,name=? WHERE id=?").bind(profile.sub, name || user.name, user.id).run();
+      user = { id: user.id, name: name || user.name, email };
+    } else {
+      const result = await env.DB.prepare("INSERT INTO users(name,email,password_hash,created_at,google_sub) VALUES(?,?,?,?,?)")
+        .bind(name, email, "$google$", new Date().toISOString(), profile.sub).run();
+      user = { id: result.meta.last_row_id, name, email };
+    }
+    const token = await createSession(env, user.id);
+    return redirect("/", [...clearCookies, `session=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000`]);
+  } catch { return fail("Google sign-in could not be completed. Please try again."); }
 }
 
 export function buildJobsQuery(search, userId) {
@@ -124,6 +198,9 @@ async function runRefresh(env) {
 
 async function api(request, env, ctx, url) {
   const path = url.pathname, method = request.method;
+  if (method === "GET" && path === "/api/auth/providers") return json({ google: googleConfigured(env) });
+  if (method === "GET" && path === "/api/auth/google") return beginGoogleAuth(request, env);
+  if (method === "GET" && path === "/api/auth/google/callback") return finishGoogleAuth(request, env, url);
   if (method === "GET" && path === "/api/me") return json({ user: await currentUser(request, env) });
   if (method === "GET" && path === "/api/status") return json({
     run: await env.DB.prepare("SELECT * FROM scrape_runs ORDER BY id DESC LIMIT 1").first(),

@@ -53,6 +53,7 @@ Build a small web app that collects public Angular developer job listings in Ind
 - [x] Redesign the product as a professional signed-in dashboard.
 - [x] Expand discovery across related Angular/frontend search queries.
 - [x] Add free Lever, Ashby, and structured career-page crawler adapters.
+- [x] Add optional Google OpenID Connect sign-in for verified Google accounts.
 
 ## Product decisions
 

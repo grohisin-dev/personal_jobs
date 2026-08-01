@@ -22,6 +22,8 @@ The free discovery crawler also reads seeded Lever and Ashby job boards. Additio
 
 The dashboard source filter can isolate employer-crawler results, LinkedIn, Remote OK, or the optional Direct ATS index. Filtering never removes stored listings; it only changes which jobs are displayed.
 
+The Cloudflare version optionally supports free Google sign-in. It links an existing account when Google returns the same verified email, or creates a Google-only account without storing Google tokens.
+
 Experience is extracted only when the job description states a numeric requirement such as “3–5 years” or “4+ years.” Unknown requirements are clearly labelled instead of guessed.
 
 ## Enable broad direct-ATS search
