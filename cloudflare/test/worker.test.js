@@ -18,6 +18,15 @@ test("job query preserves experience overlap and unspecified behavior", () => {
   assert.deepEqual(query.values, [7, "%Angular%", "%Angular%", "%Angular%", 4, 1]);
 });
 
+test("job query supports source groups", () => {
+  const crawler = buildJobsQuery(new URLSearchParams({ source: "crawler" }), 7);
+  assert.match(crawler.sql, /source IN \('Company careers','Lever','Ashby'\)/);
+  assert.deepEqual(crawler.values, [7]);
+  const direct = buildJobsQuery(new URLSearchParams({ source: "direct" }), 7);
+  assert.match(direct.sql, /source LIKE/);
+  assert.deepEqual(direct.values, [7, "Direct ATS · %"]);
+});
+
 test("experience and LinkedIn parsing match the Python app", () => {
   assert.deepEqual(extractExperience("Requires 3-5 years of experience"), [3, 5]);
   assert.deepEqual(extractExperience("You have 4+ years of relevant experience"), [4, null]);

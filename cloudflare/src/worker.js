@@ -61,6 +61,14 @@ export function buildJobsQuery(search, userId) {
   if (search.get("from")) add("jobs.posted_at >= ?", search.get("from"));
   if (search.get("to")) add("jobs.posted_at <= ?", search.get("to"));
   if (search.get("q")) { const term = `%${search.get("q")}%`; add("(jobs.title LIKE ? OR jobs.company LIKE ? OR jobs.location LIKE ?)", term, term, term); }
+  const sourceGroups = {
+    crawler: ["jobs.source IN ('Company careers','Lever','Ashby')"],
+    linkedin: ["jobs.source = ?", "LinkedIn"],
+    remote: ["jobs.source = ?", "Remote OK"],
+    direct: ["jobs.source LIKE ?", "Direct ATS · %"]
+  };
+  const sourceGroup = sourceGroups[search.get("source")];
+  if (sourceGroup) add(sourceGroup[0], ...sourceGroup.slice(1));
   const experience = parseInteger(search.get("experience"));
   if (experience !== null) add("jobs.experience_min IS NOT NULL AND jobs.experience_min <= ? AND (jobs.experience_max IS NULL OR jobs.experience_max >= ?)", experience, experience);
   const min = parseInteger(search.get("exp_min")), max = parseInteger(search.get("exp_max"));

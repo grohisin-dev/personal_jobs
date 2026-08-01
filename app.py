@@ -92,6 +92,7 @@ class Handler(BaseHTTPRequestHandler):
                 int(exp_max) if exp_max and exp_max.isdigit() else None,
                 query.get("include_unspecified", ["true"])[0] == "true",
                 user["id"],
+                query.get("source", [None])[0],
             )
             return self.json({"jobs": jobs, "count": len(jobs),
                               "sources": dict(Counter(job["source"] for job in jobs))})

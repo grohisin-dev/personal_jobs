@@ -79,6 +79,18 @@ class DatabaseTests(unittest.TestCase):
         titles = {job["title"] for job in db.list_jobs(experience_min=1, experience_max=4, include_unspecified=True)}
         self.assertEqual(titles, {"Junior", "Unknown"})
 
+    def test_filters_source_groups_without_removing_other_jobs(self):
+        base = {"company":"Acme","location":"India","url":"https://example.com/1","description":"","scraped_at":"2026-07-31T00:00:00Z","posted_at":"2026-07-30"}
+        db.upsert_jobs([
+            dict(base, source="Lever", external_id="1", title="Crawler role"),
+            dict(base, source="LinkedIn", external_id="2", title="LinkedIn role"),
+            dict(base, source="Remote OK", external_id="3", title="Remote role"),
+        ])
+        self.assertEqual(len(db.list_jobs()), 3)
+        self.assertEqual(db.list_jobs(source_group="crawler")[0]["title"], "Crawler role")
+        self.assertEqual(db.list_jobs(source_group="linkedin")[0]["title"], "LinkedIn role")
+        self.assertEqual(db.list_jobs(source_group="remote")[0]["title"], "Remote role")
+
     def test_account_and_application_tracking(self):
         user = db.create_user("Rohit", "rohit@example.com", "password123")
         self.assertEqual(db.authenticate("ROHIT@example.com", "password123")["id"], user["id"])
