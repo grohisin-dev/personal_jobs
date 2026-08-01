@@ -51,6 +51,8 @@ Build a small web app that collects public Angular developer job listings in Ind
 - [x] Add durable application tracking with automatic link-open capture.
 - [x] Replace single-year filtering with a 1–4 year range that includes unspecified roles.
 - [x] Redesign the product as a professional signed-in dashboard.
+- [x] Expand discovery across related Angular/frontend search queries.
+- [x] Add free Lever, Ashby, and structured career-page crawler adapters.
 
 ## Product decisions
 

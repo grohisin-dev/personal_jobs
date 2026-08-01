@@ -18,6 +18,10 @@ Open <http://127.0.0.1:8000>, then click **Refresh jobs**. The refresh reads mul
 
 Search discovery covers Angular, Angular Developer, Angular Engineer, Frontend Engineer, Front-End Developer, UI Engineer, Full Stack Angular, TypeScript Angular, Java Angular, and .NET Angular. Broader titles are retained only when the listing explicitly mentions Angular, which expands coverage without filling the feed with unrelated frontend roles.
 
+The free discovery crawler also reads seeded Lever and Ashby job boards. Additional public company career pages can be supplied through a comma-separated `CAREER_PAGE_SEEDS` environment variable; pages exposing Schema.org `JobPosting` JSON-LD are normalized and filtered without using a paid search API.
+
+The dashboard source filter can isolate employer-crawler results, LinkedIn, Remote OK, or the optional Direct ATS index. Filtering never removes stored listings; it only changes which jobs are displayed.
+
 Experience is extracted only when the job description states a numeric requirement such as “3–5 years” or “4+ years.” Unknown requirements are clearly labelled instead of guessed.
 
 ## Enable broad direct-ATS search

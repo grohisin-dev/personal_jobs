@@ -102,7 +102,7 @@ def upsert_jobs(jobs):
 
 def list_jobs(date_from=None, date_to=None, query=None, experience=None,
               experience_min=None, experience_max=None, include_unspecified=True,
-              user_id=None):
+              user_id=None, source_group=None):
     clauses, params = [], []
     if date_from:
         clauses.append("posted_at >= ?")
@@ -113,6 +113,16 @@ def list_jobs(date_from=None, date_to=None, query=None, experience=None,
     if query:
         clauses.append("(title LIKE ? OR company LIKE ? OR location LIKE ?)")
         params.extend([f"%{query}%"] * 3)
+    source_groups = {
+        "crawler": ("source IN ('Company careers','Lever','Ashby')", []),
+        "linkedin": ("source = ?", ["LinkedIn"]),
+        "remote": ("source = ?", ["Remote OK"]),
+        "direct": ("source LIKE ?", ["Direct ATS · %"]),
+    }
+    if source_group in source_groups:
+        clause, source_params = source_groups[source_group]
+        clauses.append(clause)
+        params.extend(source_params)
     if experience is not None:
         clauses.append("experience_min IS NOT NULL AND experience_min <= ? AND (experience_max IS NULL OR experience_max >= ?)")
         params.extend([experience, experience])

@@ -5,6 +5,10 @@ const GREENHOUSE_BOARDS = {
   Samsara: "samsara", Udemy: "udemy", Cloudflare: "cloudflare", Datadog: "datadog",
   Okta: "okta", Mixpanel: "mixpanel", Amplitude: "amplitude"
 };
+const LEVER_BOARDS = { "CSC Generation": "cscgeneration-2", Zeta: "zeta" };
+const ASHBY_BOARDS = { Certa: "certa", Deel: "deel", Gradera: "gradera", "Reo.Dev": "reo-dev",
+  Sarvam: "sarvam", Supabase: "supabase", Weave: "weave" };
+const INDIA_LOCATION = /\bindia\b|bengaluru|bangalore|hyderabad|pune|chennai|mumbai|gurugram|gurgaon|noida|delhi|kolkata|ahmedabad|jaipur|kochi|cochin/i;
 
 export const SEARCH_QUERIES = [
   "Angular", "Angular Developer", "Angular Engineer", "Frontend Engineer", "Front-End Developer",
@@ -39,6 +43,40 @@ export function extractExperience(value) {
 export function isRelevantAngularRole(title, description = "") {
   return /\bangular(?:\.js|js)?\b/i.test(`${title || ""} ${textFromHtml(description)}`)
     && ENGINEERING_TITLE.test(title || "");
+}
+
+export function isIndiaEligible(location, description = "") {
+  const cleanLocation = textFromHtml(location);
+  if (INDIA_LOCATION.test(cleanLocation)) return true;
+  return /remote/i.test(cleanLocation) && /\bindia\b|\bapac\b|\basia\b|worldwide|global/i.test(description);
+}
+
+function normalizePublicJob({ source, externalId, title, company, location, postedAt, url, description, scrapedAt }) {
+  if (!externalId || !url || !isRelevantAngularRole(title, description) || !isIndiaEligible(location, description)) return null;
+  const [experience_min, experience_max] = extractExperience(description);
+  return { source, external_id: String(externalId), title: textFromHtml(title), company: textFromHtml(company),
+    location: textFromHtml(location) || "India / Remote", posted_at: postedAt ? String(postedAt).slice(0, 10) : null, url,
+    description: textFromHtml(description), experience_min, experience_max, scraped_at: scrapedAt };
+}
+
+export function dedupeJobs(jobs) {
+  const unique = new Map();
+  const priority = { "Company careers": 0, Lever: 0, Ashby: 0, LinkedIn: 2, "Remote OK": 2 };
+  for (const job of [...jobs].sort((a, b) => (priority[a.source] ?? 1) - (priority[b.source] ?? 1))) {
+    let key;
+    try {
+      const url = new URL(job.url);
+      for (const parameter of [...url.searchParams.keys()]) {
+        if (parameter.toLowerCase().startsWith("utm_") || ["source", "lever-origin", "lever-source", "gh_src"].includes(parameter.toLowerCase())) url.searchParams.delete(parameter);
+      }
+      url.hash = "";
+      url.pathname = url.pathname.replace(/\/$/, "");
+      key = url.toString();
+    }
+    catch { key = [job.title, job.company, job.location].map(value => textFromHtml(value).toLowerCase()).join("|"); }
+    if (!unique.has(key)) unique.set(key, job);
+  }
+  return [...unique.values()];
 }
 
 async function getText(url, headers = {}) {
@@ -100,6 +138,72 @@ async function fetchGreenhouse() {
   return jobs;
 }
 
+async function fetchLever() {
+  const scrapedAt = new Date().toISOString();
+  const boards = await Promise.allSettled(Object.entries(LEVER_BOARDS).map(async ([company, board]) => {
+    const payload = JSON.parse(await getText(`https://api.lever.co/v0/postings/${board}?mode=json`));
+    return payload.map(item => {
+      const description = [item.descriptionPlain, ...(item.lists || []).map(entry => entry.content), item.additionalPlain].filter(Boolean).join(" ");
+      return normalizePublicJob({ source: "Lever", externalId: item.id, title: item.text, company,
+        location: item.categories?.location || "", postedAt: item.createdAt ? new Date(item.createdAt).toISOString() : null,
+        url: item.applyUrl || item.hostedUrl, description, scrapedAt });
+    }).filter(Boolean);
+  }));
+  const jobs = boards.flatMap(result => result.status === "fulfilled" ? result.value : []);
+  if (boards.every(result => result.status === "rejected")) throw new Error("All seeded Lever boards failed");
+  return jobs;
+}
+
+async function fetchAshby() {
+  const scrapedAt = new Date().toISOString();
+  const boards = await Promise.allSettled(Object.entries(ASHBY_BOARDS).map(async ([company, board]) => {
+    const payload = JSON.parse(await getText(`https://api.ashbyhq.com/posting-api/job-board/${board}?includeCompensation=true`));
+    return (payload.jobs || []).map(item => normalizePublicJob({ source: "Ashby", externalId: item.id || item.jobUrl,
+      title: item.title, company, location: [item.location, ...(item.secondaryLocations || []).map(value => value.location)].filter(Boolean).join(" · "),
+      postedAt: item.publishedAt, url: item.applyUrl || item.jobUrl, description: item.descriptionHtml || "", scrapedAt })).filter(Boolean);
+  }));
+  const jobs = boards.flatMap(result => result.status === "fulfilled" ? result.value : []);
+  if (boards.every(result => result.status === "rejected")) throw new Error("All seeded Ashby boards failed");
+  return jobs;
+}
+
+function jsonLdDocuments(html) {
+  const documents = [];
+  for (const match of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      const parsed = JSON.parse(match[1]);
+      if (Array.isArray(parsed)) documents.push(...parsed);
+      else if (Array.isArray(parsed?.["@graph"])) documents.push(...parsed["@graph"]);
+      else documents.push(parsed);
+    } catch {}
+  }
+  return documents;
+}
+
+export function extractJsonLdJobs(html, pageUrl, scrapedAt = new Date().toISOString()) {
+  return jsonLdDocuments(html).flatMap(item => {
+    const itemTypes = Array.isArray(item?.["@type"]) ? item["@type"] : [item?.["@type"]];
+    if (!itemTypes.includes("JobPosting")) return [];
+    const organization = item.hiringOrganization || {}, rawLocation = item.jobLocation || item.applicantLocationRequirements || {};
+    const locationData = Array.isArray(rawLocation) ? rawLocation[0] || {} : rawLocation;
+    const address = locationData?.address || {};
+    const addressValue = name => typeof address[name] === "object" ? address[name]?.name : address[name];
+    const location = [addressValue("addressLocality"), addressValue("addressRegion"), addressValue("addressCountry"),
+      item.jobLocationType === "TELECOMMUTE" ? "Remote" : ""].filter(Boolean).join(" ");
+    const identifier = typeof item.identifier === "object" ? item.identifier?.value : item.identifier;
+    const job = normalizePublicJob({ source: "Company careers", externalId: identifier || item.url || pageUrl,
+      title: item.title, company: typeof organization === "object" ? organization.name : organization, location,
+      postedAt: item.datePosted, url: item.url || pageUrl, description: item.description || "", scrapedAt });
+    return job ? [job] : [];
+  });
+}
+
+async function fetchSeededCareerPages(seedConfig) {
+  const seeds = String(seedConfig || "").split(",").map(value => value.trim()).filter(value => value.startsWith("https://")).slice(0, 20);
+  const pages = await Promise.allSettled(seeds.map(async url => extractJsonLdJobs(await getText(url), url)));
+  return pages.flatMap(result => result.status === "fulfilled" ? result.value : []);
+}
+
 async function fetchRemoteOk() {
   const payload = JSON.parse(await getText("https://remoteok.com/api?tag=angular"));
   const scrapedAt = new Date().toISOString();
@@ -135,11 +239,13 @@ async function fetchJobListingsApi(apiKey) {
   });
 }
 
-export async function fetchAllSources(apiKey) {
-  const sources = [["Direct ATS index", () => fetchJobListingsApi(apiKey)], ["Company careers", fetchGreenhouse], ["Remote OK", fetchRemoteOk], ["LinkedIn", fetchLinkedIn]];
+export async function fetchAllSources(apiKey, careerPageSeeds) {
+  const sources = [["Direct ATS index", () => fetchJobListingsApi(apiKey)], ["Company careers", fetchGreenhouse],
+    ["Lever", fetchLever], ["Ashby", fetchAshby], ["Seeded career pages", () => fetchSeededCareerPages(careerPageSeeds)],
+    ["Remote OK", fetchRemoteOk], ["LinkedIn", fetchLinkedIn]];
   const results = await Promise.allSettled(sources.map(([, fn]) => fn()));
   const jobs = results.flatMap(result => result.status === "fulfilled" ? result.value : []);
   const warnings = results.flatMap((result, index) => result.status === "rejected" ? [`${sources[index][0]}: ${result.reason?.message || result.reason}`] : []);
   if (!jobs.length && warnings.length) throw new Error(warnings.join("; "));
-  return { jobs, warnings };
+  return { jobs: dedupeJobs(jobs), warnings };
 }

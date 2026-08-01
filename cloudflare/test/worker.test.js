@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildJobsQuery, passwordHash, passwordMatches } from "../src/worker.js";
-import { SEARCH_QUERIES, extractExperience, isRelevantAngularRole, parseLinkedInCards, textFromHtml } from "../src/scrapers.js";
+import { SEARCH_QUERIES, dedupeJobs, extractExperience, extractJsonLdJobs, isIndiaEligible, isRelevantAngularRole, parseLinkedInCards, textFromHtml } from "../src/scrapers.js";
 
 test("password hashes use Cloudflare's supported PBKDF2 format", async () => {
   const salt = Uint8Array.from({ length: 16 }, (_, index) => index);
@@ -16,6 +16,15 @@ test("job query preserves experience overlap and unspecified behavior", () => {
   const query = buildJobsQuery(params, 7);
   assert.match(query.sql, /experience_min IS NULL/);
   assert.deepEqual(query.values, [7, "%Angular%", "%Angular%", "%Angular%", 4, 1]);
+});
+
+test("job query supports source groups", () => {
+  const crawler = buildJobsQuery(new URLSearchParams({ source: "crawler" }), 7);
+  assert.match(crawler.sql, /source IN \('Company careers','Lever','Ashby'\)/);
+  assert.deepEqual(crawler.values, [7]);
+  const direct = buildJobsQuery(new URLSearchParams({ source: "direct" }), 7);
+  assert.match(direct.sql, /source LIKE/);
+  assert.deepEqual(direct.values, [7, "Direct ATS · %"]);
 });
 
 test("experience and LinkedIn parsing match the Python app", () => {
@@ -35,4 +44,22 @@ test("expanded searches retain only genuine Angular engineering roles", () => {
   assert.equal(isRelevantAngularRole("Senior Angular Developer"), true);
   assert.equal(isRelevantAngularRole("Frontend Engineer", "React experience required"), false);
   assert.equal(isRelevantAngularRole("Product Manager", "Works with the Angular engineering team"), false);
+});
+
+test("public JSON-LD jobs are extracted and tracking URL duplicates collapse", () => {
+  const html = `<script type="application/ld+json">{"@context":"https://schema.org","@type":"JobPosting","identifier":{"value":"acme-1"},"title":"Frontend Engineer","description":"Build Angular applications for our India engineering team.","datePosted":"2026-07-30","hiringOrganization":{"name":"Acme"},"jobLocation":{"address":{"addressLocality":"Bengaluru","addressCountry":"India"}},"url":"https://careers.example/jobs/1?utm_source=search"}</script>`;
+  const jobs = extractJsonLdJobs(html, "https://careers.example/jobs", "2026-07-31T00:00:00Z");
+  assert.equal(jobs[0].external_id, "acme-1");
+  assert.equal(jobs[0].company, "Acme");
+  assert.equal(dedupeJobs([jobs[0], { ...jobs[0], url: "https://careers.example/jobs/1?source=ats" }]).length, 1);
+  assert.equal(dedupeJobs([
+    { ...jobs[0], url: "https://careers.example/jobs?gh_jid=1" },
+    { ...jobs[0], external_id: "acme-2", url: "https://careers.example/jobs?gh_jid=2" }
+  ]).length, 2);
+});
+
+test("remote jobs must explicitly allow India or its region", () => {
+  assert.equal(isIndiaEligible("Bengaluru, India"), true);
+  assert.equal(isIndiaEligible("Remote", "This role is open worldwide"), true);
+  assert.equal(isIndiaEligible("Remote - US", "Applicants must live in the United States"), false);
 });

@@ -3,7 +3,9 @@ import unittest
 from pathlib import Path
 
 import db
-from scrapers import SEARCH_QUERIES, LinkedInCardsParser, extract_experience, is_relevant_angular_role
+from scrapers import (SEARCH_QUERIES, LinkedInCardsParser, dedupe_jobs,
+                      extract_experience, extract_jsonld_jobs,
+                      is_india_eligible, is_relevant_angular_role)
 
 
 class ParserTests(unittest.TestCase):
@@ -27,6 +29,22 @@ class ParserTests(unittest.TestCase):
         self.assertTrue(is_relevant_angular_role("Senior Angular Developer"))
         self.assertFalse(is_relevant_angular_role("Frontend Engineer", "React experience required"))
         self.assertFalse(is_relevant_angular_role("Product Manager", "Works with the Angular engineering team"))
+
+    def test_extracts_public_jsonld_job_and_deduplicates_tracking_urls(self):
+        html = '''<script type="application/ld+json">{"@context":"https://schema.org","@type":"JobPosting","identifier":{"value":"acme-1"},"title":"Frontend Engineer","description":"Build Angular applications for our India engineering team.","datePosted":"2026-07-30","hiringOrganization":{"name":"Acme"},"jobLocation":{"address":{"addressLocality":"Bengaluru","addressCountry":"India"}},"url":"https://careers.example/jobs/1?utm_source=search"}</script>'''
+        jobs = extract_jsonld_jobs(html, "https://careers.example/jobs")
+        self.assertEqual(jobs[0]["external_id"], "acme-1")
+        self.assertEqual(jobs[0]["company"], "Acme")
+        duplicate = dict(jobs[0], url="https://careers.example/jobs/1?source=ats")
+        self.assertEqual(len(dedupe_jobs([jobs[0], duplicate])), 1)
+        other_job = dict(jobs[0], external_id="acme-2", url="https://careers.example/jobs?gh_jid=2")
+        first_job = dict(jobs[0], url="https://careers.example/jobs?gh_jid=1")
+        self.assertEqual(len(dedupe_jobs([first_job, other_job])), 2)
+
+    def test_remote_roles_must_explicitly_allow_india_region(self):
+        self.assertTrue(is_india_eligible("Bengaluru, India"))
+        self.assertTrue(is_india_eligible("Remote", "This role is open worldwide"))
+        self.assertFalse(is_india_eligible("Remote - US", "Applicants must live in the United States"))
 
 
 class DatabaseTests(unittest.TestCase):
@@ -60,6 +78,18 @@ class DatabaseTests(unittest.TestCase):
         db.upsert_jobs([dict(base, external_id="1", title="Junior", experience_min=1, experience_max=3), dict(base, external_id="2", title="Unknown", experience_min=None, experience_max=None), dict(base, external_id="3", title="Lead", experience_min=7, experience_max=None)])
         titles = {job["title"] for job in db.list_jobs(experience_min=1, experience_max=4, include_unspecified=True)}
         self.assertEqual(titles, {"Junior", "Unknown"})
+
+    def test_filters_source_groups_without_removing_other_jobs(self):
+        base = {"company":"Acme","location":"India","url":"https://example.com/1","description":"","scraped_at":"2026-07-31T00:00:00Z","posted_at":"2026-07-30"}
+        db.upsert_jobs([
+            dict(base, source="Lever", external_id="1", title="Crawler role"),
+            dict(base, source="LinkedIn", external_id="2", title="LinkedIn role"),
+            dict(base, source="Remote OK", external_id="3", title="Remote role"),
+        ])
+        self.assertEqual(len(db.list_jobs()), 3)
+        self.assertEqual(db.list_jobs(source_group="crawler")[0]["title"], "Crawler role")
+        self.assertEqual(db.list_jobs(source_group="linkedin")[0]["title"], "LinkedIn role")
+        self.assertEqual(db.list_jobs(source_group="remote")[0]["title"], "Remote role")
 
     def test_account_and_application_tracking(self):
         user = db.create_user("Rohit", "rohit@example.com", "password123")
