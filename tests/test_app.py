@@ -3,7 +3,9 @@ import unittest
 from pathlib import Path
 
 import db
-from scrapers import SEARCH_QUERIES, LinkedInCardsParser, extract_experience, is_relevant_angular_role
+from scrapers import (SEARCH_QUERIES, LinkedInCardsParser, dedupe_jobs,
+                      extract_experience, extract_jsonld_jobs,
+                      is_india_eligible, is_relevant_angular_role)
 
 
 class ParserTests(unittest.TestCase):
@@ -27,6 +29,22 @@ class ParserTests(unittest.TestCase):
         self.assertTrue(is_relevant_angular_role("Senior Angular Developer"))
         self.assertFalse(is_relevant_angular_role("Frontend Engineer", "React experience required"))
         self.assertFalse(is_relevant_angular_role("Product Manager", "Works with the Angular engineering team"))
+
+    def test_extracts_public_jsonld_job_and_deduplicates_tracking_urls(self):
+        html = '''<script type="application/ld+json">{"@context":"https://schema.org","@type":"JobPosting","identifier":{"value":"acme-1"},"title":"Frontend Engineer","description":"Build Angular applications for our India engineering team.","datePosted":"2026-07-30","hiringOrganization":{"name":"Acme"},"jobLocation":{"address":{"addressLocality":"Bengaluru","addressCountry":"India"}},"url":"https://careers.example/jobs/1?utm_source=search"}</script>'''
+        jobs = extract_jsonld_jobs(html, "https://careers.example/jobs")
+        self.assertEqual(jobs[0]["external_id"], "acme-1")
+        self.assertEqual(jobs[0]["company"], "Acme")
+        duplicate = dict(jobs[0], url="https://careers.example/jobs/1?source=ats")
+        self.assertEqual(len(dedupe_jobs([jobs[0], duplicate])), 1)
+        other_job = dict(jobs[0], external_id="acme-2", url="https://careers.example/jobs?gh_jid=2")
+        first_job = dict(jobs[0], url="https://careers.example/jobs?gh_jid=1")
+        self.assertEqual(len(dedupe_jobs([first_job, other_job])), 2)
+
+    def test_remote_roles_must_explicitly_allow_india_region(self):
+        self.assertTrue(is_india_eligible("Bengaluru, India"))
+        self.assertTrue(is_india_eligible("Remote", "This role is open worldwide"))
+        self.assertFalse(is_india_eligible("Remote - US", "Applicants must live in the United States"))
 
 
 class DatabaseTests(unittest.TestCase):

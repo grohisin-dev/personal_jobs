@@ -10,6 +10,7 @@ This is the Cloudflare implementation of the existing Python app. The original `
 - A Cron Trigger refreshes sources every six hours; the signed-in manual refresh still works.
 - Passwords use PBKDF2-SHA256 at Cloudflare Web Crypto's supported 100,000-iteration limit. Imported Python users retain their history but require a one-time password rehash before signing in.
 - LinkedIn and the optional direct-ATS index search ten related Angular/frontend role names, then apply a shared Angular engineering relevance filter before storing results.
+- Free crawler adapters read seeded Lever and Ashby boards and optionally extract Schema.org `JobPosting` data from operator-configured public career pages.
 
 ## Verified locally
 
@@ -84,3 +85,13 @@ Only after all checks pass should you switch a custom domain or retire the Pytho
 - The partial unique index on `scrape_runs` prevents overlapping refreshes across Worker isolates.
 - D1 writes are batched below the per-call statement limit.
 - A refresh retains old jobs if one or more upstream sources fail.
+
+### Add public career-page seeds
+
+For local development, add a comma-separated list of HTTPS career pages to `.dev.vars`:
+
+```text
+CAREER_PAGE_SEEDS="https://company.example/careers,https://another.example/jobs"
+```
+
+For production, add a non-secret `vars.CAREER_PAGE_SEEDS` value in `wrangler.jsonc`, or configure the variable in the Cloudflare dashboard. Only the first 20 HTTPS seeds are fetched. Pages must expose Schema.org `JobPosting` JSON-LD; ATS-hosted boards should be added to the appropriate seeded board map instead.

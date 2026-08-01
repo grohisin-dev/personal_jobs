@@ -94,7 +94,7 @@ async function runRefresh(env) {
     runId = started.meta.last_row_id;
   } catch { return false; }
   try {
-    const { jobs, warnings } = await fetchAllSources(env.JLA_API_KEY);
+    const { jobs, warnings } = await fetchAllSources(env.JLA_API_KEY, env.CAREER_PAGE_SEEDS);
     const sql = `INSERT INTO jobs(source,external_id,title,company,location,posted_at,url,description,experience_min,experience_max,scraped_at)
       VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(source,external_id) DO UPDATE SET title=excluded.title,
       company=excluded.company,location=excluded.location,posted_at=excluded.posted_at,url=excluded.url,
