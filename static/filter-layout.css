@@ -15,6 +15,30 @@
   min-width: 0;
 }
 
+/* Keep the group label in normal flow so it cannot overlap the selects. */
+.experience-range {
+  display: block;
+  min-width: 0;
+}
+
+.experience-range legend {
+  position: static;
+  float: none;
+  width: 100%;
+  padding: 0;
+}
+
+.range-inputs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: end;
+  gap: 8px;
+}
+
+.experience-range label {
+  padding-top: 0;
+}
+
 @media (max-width: 1100px) {
   .filter-panel {
     grid-template-columns: repeat(4, minmax(0, 1fr));
