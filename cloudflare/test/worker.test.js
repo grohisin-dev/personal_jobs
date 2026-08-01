@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildJobsQuery, passwordHash, passwordMatches } from "../src/worker.js";
+import { buildGoogleAuthorizationUrl, buildJobsQuery, passwordHash, passwordMatches } from "../src/worker.js";
 import { SEARCH_QUERIES, dedupeJobs, extractExperience, extractJsonLdJobs, isIndiaEligible, isRelevantAngularRole, parseLinkedInCards, textFromHtml } from "../src/scrapers.js";
 
 test("password hashes use Cloudflare's supported PBKDF2 format", async () => {
@@ -9,6 +9,16 @@ test("password hashes use Cloudflare's supported PBKDF2 format", async () => {
   assert.equal(hash, "000102030405060708090a0b0c0d0e0f:43ed94b665686e9ca6f2e13a8dd27bd5a7bc585e2607789f1dc9ab9a416de21a");
   assert.equal(await passwordMatches("password123", hash), true);
   assert.equal(await passwordMatches("wrong", hash), false);
+});
+
+test("Google authorization uses code flow, state, PKCE, and minimal identity scopes", () => {
+  const url = new URL(buildGoogleAuthorizationUrl("client-id", "https://example.com/api/auth/google/callback", "state-token", "challenge"));
+  assert.equal(url.origin, "https://accounts.google.com");
+  assert.equal(url.searchParams.get("response_type"), "code");
+  assert.equal(url.searchParams.get("state"), "state-token");
+  assert.equal(url.searchParams.get("code_challenge"), "challenge");
+  assert.equal(url.searchParams.get("code_challenge_method"), "S256");
+  assert.equal(url.searchParams.get("scope"), "openid email profile");
 });
 
 test("job query preserves experience overlap and unspecified behavior", () => {
